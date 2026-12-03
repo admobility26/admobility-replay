@@ -88,13 +88,13 @@ async function exportVideo(e,progress){
  const mime=formats.find(x=>MediaRecorder.isTypeSupported(x));
  if(!mime)throw Error('Formato de exportación no compatible');
  const drawExportMap=await prepareExportMap(e,p=>progress('Mapa '+p+' %'));let exportTime=0;
- const video=document.createElement('video');video.muted=true;video.playsInline=true;video.preload='auto';video.style.cssText='position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none';document.body.appendChild(video);
- const canvas=document.createElement('canvas');canvas.width=1280;canvas.height=720;const ctx=canvas.getContext('2d');const output=canvas.captureStream(25);let encoder,url,raf,parts=[],failure=null,processed=0;
+ const video=document.createElement('video');video.muted=true;video.playsInline=true;video.preload='auto';video.style.cssText='position:fixed;left:0;top:0;width:320px;height:180px;pointer-events:none;z-index:9998';document.body.appendChild(video);
+ const canvas=document.createElement('canvas');canvas.width=1280;canvas.height=720;const ctx=canvas.getContext('2d');const panel=document.createElement('div');panel.style.cssText='position:fixed;inset:0;background:#142630;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:12px';const message=document.createElement('strong');message.textContent='Exportando mapa + vídeo';canvas.style.cssText='width:100%;max-height:75vh;object-fit:contain';panel.append(message,canvas);document.body.appendChild(panel);const output=canvas.captureStream(25);let encoder,url,raf,parts=[],failure=null,processed=0;
  try{
   encoder=new MediaRecorder(output,{mimeType:mime,videoBitsPerSecond:2500000});
   encoder.ondataavailable=ev=>{if(ev.data.size)parts.push(ev.data)};
   encoder.onerror=ev=>{failure=ev.error||Error('Error de codificación')};
-  const paint=()=>{drawExportMap(ctx,exportTime);ctx.fillStyle='black';ctx.fillRect(640,0,640,720);if(video.readyState>=2){const w=video.videoWidth,h=video.videoHeight;if(w&&h){const k=Math.min(640/w,720/h);ctx.drawImage(video,640+(640-w*k)/2,(720-h*k)/2,w*k,h*k)}}};
+  const paint=()=>{drawExportMap(ctx,exportTime);ctx.fillStyle='black';ctx.fillRect(640,0,640,720);if(video.readyState>=2){const w=video.videoWidth,h=video.videoHeight;if(w&&h){const k=Math.min(640/w,720/h);ctx.drawImage(video,640+(640-w*k)/2,(720-h*k)/2,w*k,h*k)}}ctx.fillStyle='#ffffff';ctx.fillRect(639,0,2,720);message.textContent='Exportando mapa + vídeo · '+Math.floor(exportTime/1000)+' / '+Math.round(e.duration/1000)+' s'};
   const sorted=e.segments.slice().sort((a,b)=>a.start-b.start);
   for(const seg of sorted){
    if(failure)throw failure;
@@ -113,8 +113,8 @@ async function exportVideo(e,progress){
   }
   if(encoder.state==='inactive'||processed<e.duration-1500)throw Error('El vídeo original está incompleto ('+Math.round(processed/1000)+' s recuperados de '+Math.round(e.duration/1000)+' s)');
   await new Promise((ok,no)=>{encoder.onstop=ok;encoder.onerror=ev=>no(ev.error||Error('Error de exportación'));encoder.stop()});
-  const type=encoder.mimeType||mime,ext=type.includes('mp4')?'mp4':'webm';const f=new File(parts,eventName(e)+'_mapa-video.'+ext,{type:type.split(';')[0]});if(!f.size)throw Error('Archivo vacío');progress(100);return f;
- }finally{cancelAnimationFrame(raf);if(encoder&&encoder.state!=='inactive')try{encoder.stop()}catch(_){}output.getTracks().forEach(t=>t.stop());video.pause();video.removeAttribute('src');video.load();video.remove();if(url)URL.revokeObjectURL(url)}
+  const type=encoder.mimeType||mime,ext=type.includes('mp4')?'mp4':'webm';const f=new File(parts,eventName(e)+'_mapa-video_v019.'+ext,{type:type.split(';')[0]});if(!f.size)throw Error('Archivo vacío');const check=document.createElement('video');const checkUrl=URL.createObjectURL(f);try{await waitMedia(check,'loadedmetadata',()=>{check.src=checkUrl;check.load()});if(check.videoWidth!==1280||check.videoHeight!==720)throw Error('La exportación no tiene las dimensiones de la composición');}finally{check.removeAttribute('src');check.load();URL.revokeObjectURL(checkUrl)}progress(100);return f;
+ }finally{cancelAnimationFrame(raf);if(encoder&&encoder.state!=='inactive')try{encoder.stop()}catch(_){}output.getTracks().forEach(t=>t.stop());video.pause();video.removeAttribute('src');video.load();video.remove();panel.remove();if(url)URL.revokeObjectURL(url)}
 }
 async function removeEvent(e){if(!confirm('¿Eliminar definitivamente esta incidencia y sus datos GPS?'))return;await dbReady;await new Promise((ok,no)=>{const tx=db.transaction('events','readwrite');tx.objectStore('events').delete(e.id);tx.oncomplete=ok;tx.onerror=()=>no(tx.error);tx.onabort=()=>no(tx.error)});exportCache.delete(e.id);if(latest&&latest.id===e.id)latest=null;note('Incidencia eliminada');if(view==='library')library()}
 function eventRow(e,label){
@@ -125,17 +125,17 @@ function eventRow(e,label){
  const button=(label,fn)=>{const b=document.createElement('button');b.textContent=label;b.onclick=fn;tools.append(b);return b};
  const gpx=gpxFile(e);let prepared=exportCache.get(e.id);
  const prepare=async()=>{if(prepared)return;if(active||starting){info.textContent='Finaliza la clase antes de preparar el vídeo.';return}if(exporting){info.textContent='Ya se está preparando otro vídeo.';return}exporting=true;dl.disabled=true;share.disabled=true;del.disabled=true;let lock=null;try{try{lock=await navigator.wakeLock?.request('screen')}catch(_){}prepared=await exportVideo(e,p=>{info.textContent='Preparando mapa + vídeo: '+(typeof p==='number'?p+' %':p)+'. Mantén esta pantalla abierta.'});exportCache.set(e.id,prepared);info.textContent='Vídeo preparado ('+prepared.name.split('.').pop().toUpperCase()+'). Pulsa Descargar mapa + vídeo o Compartir.'}catch(err){info.textContent='No se pudo unir el vídeo: '+err.message}finally{exporting=false;dl.disabled=false;share.disabled=false;del.disabled=false;if(lock)lock.release().catch(()=>{});refresh()}};
- const dl=button('Preparar mapa + vídeo',()=>{if(prepared)downloadFile(prepared);else prepare()});
+ const dl=button('Preparar mapa + vídeo',()=>{if(prepared)downloadFile(prepared);else prepare()});const preview=button('Ver exportación',()=>{if(!prepared)return;const overlay=document.createElement('div');overlay.style.cssText='position:fixed;inset:0;background:#142630;z-index:10000;display:flex;flex-direction:column;padding:10px';const v=document.createElement('video');v.controls=true;v.playsInline=true;v.style.cssText='flex:1;min-height:0;width:100%;object-fit:contain';const url=URL.createObjectURL(prepared);v.src=url;const close=document.createElement('button');close.textContent='Cerrar vista previa';close.onclick=()=>{v.pause();overlay.remove();URL.revokeObjectURL(url)};overlay.append(v,close);document.body.appendChild(overlay);v.play().catch(()=>{})});
  if(gpx)button('GPX',()=>downloadFile(gpx));
  const share=button('Compartir',async()=>{if(!prepared){await prepare();return}const files=gpx?[prepared,gpx]:[prepared];try{if(navigator.canShare&&navigator.canShare({files})){await navigator.share({files,title:'AD Replay'});return}if(navigator.canShare&&navigator.canShare({files:[prepared]})){await navigator.share({files:[prepared],title:'AD Replay'});info.textContent='Vídeo compartido; GPX disponible por separado.';return}info.textContent='Compartir no disponible. Usa Descargar mapa + vídeo y GPX.'}catch(err){if(err.name!=='AbortError')info.textContent='No se pudo compartir; utiliza la descarga.'}});
  const del=button('Eliminar',()=>removeEvent(e).catch(err=>{info.textContent=err.message}));del.className='deleteEvent';
- function refresh(){dl.textContent=prepared?'Descargar mapa + vídeo':'Preparar mapa + vídeo'}
+ function refresh(){dl.textContent=prepared?'Descargar mapa + vídeo':'Preparar mapa + vídeo';preview.disabled=!prepared}
  refresh();if(!gpx)info.textContent='Sin datos GPS guardados.';return row
 }
 async function library(){show('library');const generation=++libraryGeneration;try{const q=$('search').value.toLowerCase();const list=await events();if(view!=='library'||generation!==libraryGeneration)return;$('items').replaceChildren();for(const e of list){const label=new Date(e.created).toLocaleString()+' · Clase '+new Date(e.session).toLocaleString();if(!label.toLowerCase().includes(q))continue;$('items').append(eventRow(e,label))}}catch(e){note(e.message)}}
 $('search').oninput=library;$('lib').onclick=library;$('back').onclick=()=>show('live');$('last').onclick=async()=>{const e=latest||(await events())[0];if(e)play(e);else note('Sin incidencias')};
 $('mark').onpointerdown=e=>{held=false;hold=setTimeout(()=>{if(active){held=true;finish()}},3000);try{e.currentTarget.setPointerCapture(e.pointerId)}catch(err){}};$('mark').onpointerup=()=>clearTimeout(hold);$('mark').onpointercancel=()=>{clearTimeout(hold);held=true};$('mark').onclick=()=>{if(held){held=false;return}if(active)save();else start()};$('mark').oncontextmenu=e=>e.preventDefault();
-if(!navigator.bluetooth)$('ble').textContent='GPS interno disponible';navigator.storage?.persist?.().catch(()=>{});show('live');note('Preparado · Web 0.1.8');
+if(!navigator.bluetooth)$('ble').textContent='GPS interno disponible';navigator.storage?.persist?.().catch(()=>{});show('live');note('Preparado · Web 0.1.9');
 initMap();if(!map){note('Mapa no cargado; cámara y GPS disponibles');let tries=0;const retry=setInterval(()=>{initMap();if(map||++tries>=20)clearInterval(retry)},500)}
 
 if($('stop')){$('stop').hidden=!active;$('stop').onclick=()=>{if(active&&confirm('¿Finalizar la clase y detener la grabación?'))finish()};}
