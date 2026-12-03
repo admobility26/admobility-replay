@@ -1,5 +1,10 @@
 'use strict';
 const $=id=>document.getElementById(id);
+// Older cached HTML may not contain the new timeline. Create it before binding events.
+if(!$('eventControls')){const controls=document.createElement('span');controls.id='eventControls';controls.hidden=true;controls.style.cssText='display:flex;align-items:center;gap:4px';document.querySelector('footer').insertBefore(controls,$('notice'));}
+if(!$('eventProgress')){const slider=document.createElement('input');slider.id='eventProgress';slider.type='range';slider.min='0';slider.max='50';slider.step='0.1';slider.value='0';slider.style.width='120px';slider.setAttribute('aria-label','Posición del evento');$('eventControls').appendChild(slider);}
+if(!$('eventTime')){const label=document.createElement('span');label.id='eventTime';label.textContent='0 / 50 s';$('eventControls').appendChild(label);}
+
 let map=null,route=null,marker=null;
 function initMap(){if(map||!window.L)return;try{map=L.map('map',{zoomControl:false}).setView([43.263,-2.935],17);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(map);route=L.polyline([],{color:'#1683bd',weight:5}).addTo(map);marker=L.circleMarker([43.263,-2.935],{radius:7,color:'white',fillColor:'#1683bd',fillOpacity:1}).addTo(map);draw(points,lastPosition)}catch(e){map=null;note('Mapa no disponible: '+e.message)}}
 let active=false,starting=false,session='',stream=null,rec=null,chunks=[],points=[],lastRace=0,bleDevice=null,watch=null,wake=null,view='live',latest=null,objectUrl=null,playPoints=[],hold=null,held=false,savePending=false,stopPending=false,startAt=0,bufferStart=0,lastPosition=null,db;
@@ -40,7 +45,7 @@ $('eventProgress').onchange=()=>{if(!playingEvent)return;const t=Number($('event
 async function library(){show('library');try{const q=$('search').value.toLowerCase();const list=await events();$('items').replaceChildren();for(const e of list){const label=new Date(e.created).toLocaleString()+' · Clase '+new Date(e.session).toLocaleString();if(!label.toLowerCase().includes(q))continue;const b=document.createElement('button');b.textContent=label+' · '+Math.round(e.duration/1000)+' s';b.onclick=()=>play(e);$('items').append(b)}}catch(e){note(e.message)}}
 $('search').oninput=library;$('lib').onclick=library;$('back').onclick=()=>show('live');$('last').onclick=async()=>{const e=latest||(await events())[0];if(e)play(e);else note('Sin incidencias')};
 $('mark').onpointerdown=e=>{held=false;hold=setTimeout(()=>{if(active){held=true;finish()}},3000);try{e.currentTarget.setPointerCapture(e.pointerId)}catch(err){}};$('mark').onpointerup=()=>clearTimeout(hold);$('mark').onpointercancel=()=>{clearTimeout(hold);held=true};$('mark').onclick=()=>{if(held){held=false;return}if(active)save();else start()};$('mark').oncontextmenu=e=>e.preventDefault();
-if(!navigator.bluetooth)$('ble').textContent='GPS interno disponible';navigator.storage?.persist?.().catch(()=>{});show('live');
+if(!navigator.bluetooth)$('ble').textContent='GPS interno disponible';navigator.storage?.persist?.().catch(()=>{});show('live');note('Preparado · Web 0.1.5');
 initMap();if(!map){note('Mapa no cargado; cámara y GPS disponibles');let tries=0;const retry=setInterval(()=>{initMap();if(map||++tries>=20)clearInterval(retry)},500)}
 
 if($('stop')){$('stop').hidden=!active;$('stop').onclick=()=>{if(active&&confirm('¿Finalizar la clase y detener la grabación?'))finish()};}
