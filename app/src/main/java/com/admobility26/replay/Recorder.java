@@ -42,21 +42,22 @@ final class Recorder {
      if(b.size>0&&(b.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0){
       ByteBuffer q=codec.getOutputBuffer(n);q.position(b.offset);q.limit(b.offset+b.size);
       byte[] bytes=new byte[b.size];q.get(bytes);
-      lastFrameAt=SystemClock.elapsedRealtime();synchronized(this){if(!ring.isEmpty()&&b.presentationTimeUs-ring.peekLast().time()>1500000L)ring.clear();ring.addLast(new Frame(bytes,b.presentationTimeUs,b.flags));while(!ring.isEmpty()&&ring.peekFirst().time()<b.presentationTimeUs-62000000L)ring.removeFirst();}
+      lastFrameAt=SystemClock.elapsedRealtime();synchronized(this){if(!ring.isEmpty()&&b.presentationTimeUs-ring.peekLast().time()>1500000L)ring.clear();ring.addLast(new Frame(bytes,b.presentationTimeUs,b.flags));while(!ring.isEmpty()&&ring.peekFirst().time()<b.presentationTimeUs-112000000L)ring.removeFirst();}
      }codec.releaseOutputBuffer(n,false);
     }
    }
   }catch(Exception e){failure=e.getClass().getSimpleName();running=false;}
   });drain.start();
  }
- synchronized void save(File dest,Sidecar sidecar,Result result){
+ synchronized boolean ready(){return healthy()&&format!=null&&!ring.isEmpty()&&ring.peekLast().time()-ring.peekFirst().time()>=51000000L;}
+ synchronized void save(File dest,long requestedDuration,Sidecar sidecar,Result result){
   if(!healthy()||format==null||ring.isEmpty()){result.done("Búfer no preparado");return;}
   List<Frame> frames=new ArrayList<>(ring); MediaFormat fmt=format;
-  long cutoff=frames.get(frames.size()-1).time()-50000000L;
+  long cutoff=frames.get(frames.size()-1).time()-requestedDuration;
   int start=-1;
   for(int i=0;i<frames.size();i++){Frame f=frames.get(i);if((f.flags()&MediaCodec.BUFFER_FLAG_KEY_FRAME)!=0){if(start<0||f.time()<=cutoff)start=i;}}
-  if(start<0||frames.get(frames.size()-1).time()-frames.get(start).time()<50000000L){result.done("Todavía no hay 50 segundos continuos de vídeo");return;}
-  if(dest.getParentFile().getUsableSpace()<80L*1024*1024){result.done("Espacio insuficiente para guardar la incidencia");return;}
+  if(start<0||frames.get(frames.size()-1).time()-frames.get(start).time()<requestedDuration-1500000L){result.done("Búfer de vídeo incompleto");return;}
+  if(dest.getParentFile().getUsableSpace()<120L*1024*1024){result.done("Espacio insuficiente para guardar la incidencia");return;}
   List<Frame> selected=new ArrayList<>(frames.subList(start,frames.size()));
   try{writer.execute(()->{
    File tmp=new File(dest.getPath()+".tmp");File csv=new File(dest.getPath()+".csv");File csvTmp=new File(csv.getPath()+".tmp");MediaMuxer m=null;
