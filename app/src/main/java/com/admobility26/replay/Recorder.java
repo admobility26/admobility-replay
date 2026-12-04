@@ -10,7 +10,7 @@ import android.os.SystemClock;
 final class Recorder {
  record Frame(byte[] data,long time,int flags){}
  private final ArrayDeque<Frame> ring=new ArrayDeque<>();
- private final ExecutorService writer=Executors.newSingleThreadExecutor();
+ private final ThreadPoolExecutor writer=new ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<Runnable>(3));
  private MediaCodec codec;
  private MediaFormat format;
  private volatile boolean running;
@@ -23,6 +23,7 @@ final class Recorder {
  private Thread drain;
  Surface surface;
  interface Result {void done(String error);}
+ interface Sidecar {void write(File destination,long durationUs) throws IOException;}
  void start() throws Exception {
   MediaFormat f=MediaFormat.createVideoFormat("video/avc",1280,720);
   f.setInteger(MediaFormat.KEY_COLOR_FORMAT,MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
@@ -48,7 +49,7 @@ final class Recorder {
   }catch(Exception e){failure=e.getClass().getSimpleName();running=false;}
   });drain.start();
  }
- synchronized void save(File dest,Result result){
+ synchronized void save(File dest,Sidecar sidecar,Result result){
   if(!healthy()||format==null||ring.isEmpty()){result.done("Búfer no preparado");return;}
   List<Frame> frames=new ArrayList<>(ring); MediaFormat fmt=format;
   long cutoff=frames.get(frames.size()-1).time()-50000000L;
@@ -57,13 +58,13 @@ final class Recorder {
   if(start<0||frames.get(frames.size()-1).time()-frames.get(start).time()<50000000L){result.done("Todavía no hay 50 segundos continuos de vídeo");return;}
   if(dest.getParentFile().getUsableSpace()<80L*1024*1024){result.done("Espacio insuficiente para guardar la incidencia");return;}
   List<Frame> selected=new ArrayList<>(frames.subList(start,frames.size()));
-  writer.execute(()->{
-   File tmp=new File(dest.getPath()+".tmp");MediaMuxer m=null;
+  try{writer.execute(()->{
+   File tmp=new File(dest.getPath()+".tmp");File csv=new File(dest.getPath()+".csv");File csvTmp=new File(csv.getPath()+".tmp");MediaMuxer m=null;
    try{m=new MediaMuxer(tmp.getPath(),MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);int track=m.addTrack(fmt);m.start();
     long t=selected.get(0).time();for(Frame f:selected){MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();info.set(0,f.data().length,f.time()-t,f.flags());m.writeSampleData(track,ByteBuffer.wrap(f.data()),info);}
-    m.stop();m.release();m=null;try(RandomAccessFile file=new RandomAccessFile(tmp,"rw")){file.getFD().sync();}if(!tmp.renameTo(dest))throw new IOException("No se pudo guardar");result.done(null);
-   }catch(Exception e){if(m!=null)try{m.release();}catch(Exception ignored){}tmp.delete();result.done(e.toString());}
-  });
+    m.stop();m.release();m=null;try(RandomAccessFile file=new RandomAccessFile(tmp,"rw")){file.getFD().sync();}sidecar.write(csvTmp,selected.get(selected.size()-1).time()-selected.get(0).time());if(!csvTmp.renameTo(csv))throw new IOException("No se pudo guardar GPS");if(!tmp.renameTo(dest))throw new IOException("No se pudo guardar");result.done(null);
+   }catch(Exception e){if(m!=null)try{m.release();}catch(Exception ignored){}tmp.delete();csvTmp.delete();if(!dest.exists())csv.delete();result.done(e.toString());}
+  });}catch(RejectedExecutionException e){result.done("Guardado ocupado; vuelve a pulsar");}
  }
  void stop(){running=false;if(drain!=null)try{drain.join(500);}catch(InterruptedException ignored){}if(codec!=null){try{codec.stop();}catch(Exception ignored){}codec.release();codec=null;}if(surface!=null)surface.release();synchronized(this){ring.clear();format=null;}writer.shutdown();}
 }
