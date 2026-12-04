@@ -14,6 +14,12 @@ final class Recorder {
  private MediaCodec codec;
  private MediaFormat format;
  private volatile boolean running;
+ private volatile long lastFrameAt;
+ private volatile String failure;
+ boolean healthy(){return running&&failure==null&&lastFrameAt>0&&SystemClock.elapsedRealtime()-lastFrameAt<2500;}
+ String failure(){return failure;}
+ synchronized void resetBuffer(){ring.clear();}
+
  private Thread drain;
  Surface surface;
  interface Result {void done(String error);}
@@ -28,34 +34,36 @@ final class Recorder {
   surface=codec.createInputSurface();codec.start();running=true;
   drain=new Thread(()->{
    MediaCodec.BufferInfo b=new MediaCodec.BufferInfo();
-   while(running){
+   try{while(running){
     int n=codec.dequeueOutputBuffer(b,10000);
     if(n==MediaCodec.INFO_OUTPUT_FORMAT_CHANGED){synchronized(this){format=codec.getOutputFormat();}}
     else if(n>=0){
      if(b.size>0&&(b.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0){
       ByteBuffer q=codec.getOutputBuffer(n);q.position(b.offset);q.limit(b.offset+b.size);
       byte[] bytes=new byte[b.size];q.get(bytes);
-      synchronized(this){ring.addLast(new Frame(bytes,b.presentationTimeUs,b.flags));while(!ring.isEmpty()&&ring.peekFirst().time()<b.presentationTimeUs-62000000L)ring.removeFirst();}
+      lastFrameAt=SystemClock.elapsedRealtime();synchronized(this){if(!ring.isEmpty()&&b.presentationTimeUs-ring.peekLast().time()>1500000L)ring.clear();ring.addLast(new Frame(bytes,b.presentationTimeUs,b.flags));while(!ring.isEmpty()&&ring.peekFirst().time()<b.presentationTimeUs-62000000L)ring.removeFirst();}
      }codec.releaseOutputBuffer(n,false);
     }
    }
+  }catch(Exception e){failure=e.getClass().getSimpleName();running=false;}
   });drain.start();
  }
  synchronized void save(File dest,Result result){
-  if(format==null||ring.isEmpty()){result.done("Búfer no preparado");return;}
+  if(!healthy()||format==null||ring.isEmpty()){result.done("Búfer no preparado");return;}
   List<Frame> frames=new ArrayList<>(ring); MediaFormat fmt=format;
   long cutoff=frames.get(frames.size()-1).time()-50000000L;
   int start=-1;
   for(int i=0;i<frames.size();i++){Frame f=frames.get(i);if((f.flags()&MediaCodec.BUFFER_FLAG_KEY_FRAME)!=0){if(start<0||f.time()<=cutoff)start=i;}}
-  if(start<0){result.done("Sin fotograma inicial");return;}
+  if(start<0||frames.get(frames.size()-1).time()-frames.get(start).time()<50000000L){result.done("Todavía no hay 50 segundos continuos de vídeo");return;}
+  if(dest.getParentFile().getUsableSpace()<80L*1024*1024){result.done("Espacio insuficiente para guardar la incidencia");return;}
   List<Frame> selected=new ArrayList<>(frames.subList(start,frames.size()));
   writer.execute(()->{
    File tmp=new File(dest.getPath()+".tmp");MediaMuxer m=null;
    try{m=new MediaMuxer(tmp.getPath(),MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);int track=m.addTrack(fmt);m.start();
     long t=selected.get(0).time();for(Frame f:selected){MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();info.set(0,f.data().length,f.time()-t,f.flags());m.writeSampleData(track,ByteBuffer.wrap(f.data()),info);}
-    m.stop();m.release();m=null;if(!tmp.renameTo(dest))throw new IOException("No se pudo guardar");result.done(null);
+    m.stop();m.release();m=null;try(RandomAccessFile file=new RandomAccessFile(tmp,"rw")){file.getFD().sync();}if(!tmp.renameTo(dest))throw new IOException("No se pudo guardar");result.done(null);
    }catch(Exception e){if(m!=null)try{m.release();}catch(Exception ignored){}tmp.delete();result.done(e.toString());}
   });
  }
- void stop(){running=false;if(drain!=null)try{drain.join(500);}catch(InterruptedException ignored){}if(codec!=null){try{codec.stop();}catch(Exception ignored){}codec.release();codec=null;}if(surface!=null)surface.release();synchronized(this){ring.clear();format=null;}}
+ void stop(){running=false;if(drain!=null)try{drain.join(500);}catch(InterruptedException ignored){}if(codec!=null){try{codec.stop();}catch(Exception ignored){}codec.release();codec=null;}if(surface!=null)surface.release();synchronized(this){ring.clear();format=null;}writer.shutdown();}
 }
