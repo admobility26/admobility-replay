@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
  namespace 'com.admobility26.replay'
  compileSdk 36
- defaultConfig { applicationId 'com.admobility26.replay'; minSdk 29; targetSdk 36; versionCode 6; versionName '0.2.4' }
+ defaultConfig { applicationId 'com.admobility26.replay'; minSdk 29; targetSdk 36; versionCode (project.findProperty('playVersionCode') ?: '6').toString().toInteger(); versionName '0.2.4' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 
