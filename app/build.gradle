@@ -1,8 +1,9 @@
 plugins { id 'com.android.application' }
+def releaseCode = (providers.gradleProperty('playVersionCode').getOrElse('6')).toInteger()
 android {
  namespace 'com.admobility26.replay'
  compileSdk 36
- defaultConfig { applicationId 'com.admobility26.replay'; minSdk 29; targetSdk 36; versionCode (project.findProperty('playVersionCode') ?: '6').toString().toInteger(); versionName '0.2.6' }
+ defaultConfig { applicationId 'com.admobility26.replay'; minSdk 29; targetSdk 36; versionCode = releaseCode; versionName '0.2.6' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 
