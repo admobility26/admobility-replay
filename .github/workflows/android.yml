@@ -1,8 +1,7 @@
-name: Android APK and Play AAB
+name: AD Replay DEV APK
 on:
   push:
-    branches: [main]
-  workflow_dispatch:
+    branches: [dev-recorridos]
 concurrency:
   group: replay-android-${{ github.ref }}
   cancel-in-progress: false
@@ -10,6 +9,7 @@ permissions:
   contents: read
 jobs:
   build:
+    if: github.ref == 'refs/heads/dev-recorridos'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -35,57 +35,9 @@ jobs:
             "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" 'platforms;android-36' 'build-tools;35.0.0'
           fi
           test -f "$SDK/platforms/android-36/android.jar"
-      - run: gradle assembleDebug bundleRelease -PplayVersionCode=$((1000 + GITHUB_RUN_NUMBER))
+      - run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: AD-Replay-Play-graphics
-          path: play-assets/*.png
-      - uses: actions/upload-artifact@v4
-        with:
-          name: AD-Replay-unsigned-AAB
-          path: app/build/outputs/bundle/release/*.aab
-      - name: Sign release AAB when upload key is configured
-        if: github.ref == 'refs/heads/main'
-        env:
-          KEYSTORE_B64: ${{ secrets.AD_REPLAY_KEYSTORE_B64 }}
-          STORE_PASSWORD: ${{ secrets.AD_REPLAY_STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.AD_REPLAY_KEY_PASSWORD }}
-        shell: bash
-        run: |
-          if [[ -z "$KEYSTORE_B64" ]]; then
-            echo "::notice::Upload key not configured. Only unsigned bundle available."
-            exit 0
-          fi
-          set -e
-          umask 077
-          KEYFILE="$(mktemp)"
-          trap 'rm -f "$KEYFILE"' EXIT
-          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KEYFILE"
-          mkdir -p signed
-          jarsigner -keystore "$KEYFILE" -storepass:env STORE_PASSWORD -keypass:env KEY_PASSWORD -digestalg SHA-256 -sigalg SHA256withRSA -signedjar signed/AD-Replay.aab app/build/outputs/bundle/release/app-release.aab adreplay
-          jarsigner -verify signed/AD-Replay.aab
-          echo "SIGNED_AAB=true" >> "$GITHUB_ENV"
-      - uses: actions/upload-artifact@v4
-        if: env.SIGNED_AAB == 'true'
-        with:
-          name: AD-Replay-signed-AAB
-          path: signed/AD-Replay.aab
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: AD-Replay-debug
+          name: AD-Replay-DEV-APK
           path: app/build/outputs/apk/debug/*.apk
-
-      - name: Publish signed bundle to existing closed test
-        if: github.ref == 'refs/heads/main' && env.SIGNED_AAB == 'true' && vars.PLAY_CLOSED_TRACK != ''
-        env:
-          PLAY_CREDENTIALS: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-          PLAY_TRACK: ${{ vars.PLAY_CLOSED_TRACK }}
-        shell: bash
-        run: |
-          if [[ -z "$PLAY_CREDENTIALS" ]]; then
-            echo "::notice::Google Play credentials not configured; signed artifact available."
-            exit 0
-          fi
-          python -m pip install google-api-python-client google-auth
-          python scripts/publish_closed.py
+          if-no-files-found: error
