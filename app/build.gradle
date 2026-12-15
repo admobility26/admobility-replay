@@ -3,7 +3,7 @@ def releaseCode = (providers.gradleProperty('playVersionCode').getOrElse('6')).t
 android {
  namespace 'com.admobility26.replay'
  compileSdk 36
- defaultConfig { applicationId 'com.admobility26.replay'; minSdk 29; targetSdk 36; versionCode = releaseCode; versionName '0.2.6' }
+ defaultConfig { applicationId 'com.admobility26.replay.dev'; minSdk 29; targetSdk 36; versionCode = releaseCode; versionName '0.3.0-dev' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 
