@@ -22,6 +22,7 @@ final class Recorder {
 
  private Thread drain;
  Surface surface;
+ int orientationHint=0;
  interface Result {void done(String error);}
  interface Sidecar {void write(File destination,long durationUs) throws IOException;}
  void start() throws Exception {
@@ -61,7 +62,7 @@ final class Recorder {
   List<Frame> selected=new ArrayList<>(frames.subList(start,frames.size()));
   try{writer.execute(()->{
    File tmp=new File(dest.getPath()+".tmp");File csv=new File(dest.getPath()+".csv");File csvTmp=new File(csv.getPath()+".tmp");MediaMuxer m=null;
-   try{m=new MediaMuxer(tmp.getPath(),MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);int track=m.addTrack(fmt);m.start();
+   try{m=new MediaMuxer(tmp.getPath(),MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);m.setOrientationHint(orientationHint);int track=m.addTrack(fmt);m.start();
     long t=selected.get(0).time();for(Frame f:selected){MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();info.set(0,f.data().length,f.time()-t,f.flags());m.writeSampleData(track,ByteBuffer.wrap(f.data()),info);}
     m.stop();m.release();m=null;try(RandomAccessFile file=new RandomAccessFile(tmp,"rw")){file.getFD().sync();}sidecar.write(csvTmp,selected.get(selected.size()-1).time()-selected.get(0).time());if(!csvTmp.renameTo(csv))throw new IOException("No se pudo guardar GPS");if(!tmp.renameTo(dest))throw new IOException("No se pudo guardar");result.done(null);
    }catch(Exception e){if(m!=null)try{m.release();}catch(Exception ignored){}tmp.delete();csvTmp.delete();if(!dest.exists())csv.delete();result.done(e.toString());}
